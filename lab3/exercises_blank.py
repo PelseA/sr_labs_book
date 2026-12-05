@@ -55,9 +55,9 @@ class train_dataset_loader(Dataset):
         if self.augment:
             ###########################################################
             # Here is your code
-
-            pass
-            
+            # Apply online augmentation: randomly add reverberation
+            # and/or noise (music / babble / non-speech) to the utterance
+            audio = self.augment_wav(audio)            
             ###########################################################
             
         return torch.FloatTensor(audio), self.data_label[index]
@@ -211,8 +211,35 @@ class ResNet(nn.Module):
 
         ###########################################################
         # Here is your code
+        # Frame-level encoder: convolutional layers
+        x = self.conv1(x)
+        x = self.bn1(x)
+        x = self.relu(x)
 
+        x = self.layer1(x)
+        x = self.layer2(x)
+        x = self.layer3(x)
+        x = self.layer4(x)
+
+        # Reshape from (B, C, T, F) to (B, C*F, T) for Conv1d-based attention
+        x = x.permute(0, 1, 3, 2).reshape(x.size(0), x.size(1) * x.size(3), x.size(2))
+
+        # Statistical pooling (SP or ASP)
+        if self.encoder_type == "SP":
+            # Classical statistical pooling: mean + std over time
+            mu = torch.mean(x, dim=2)
+            sigma = torch.sqrt((torch.mean(x ** 2, dim=2) - mu ** 2).clamp(min=1e-5))
+            x = torch.cat((mu, sigma), dim=1)
+
+        elif self.encoder_type == "ASP":
+            # Attentive statistical pooling
+            alpha = self.attention(x)  # (B, C*F, T) with softmax over T
+            mu = torch.sum(alpha * x, dim=2)
+            sigma = torch.sqrt((torch.sum(alpha * x ** 2, dim=2) - mu ** 2).clamp(min=1e-5))
+            x = torch.cat((mu, sigma), dim=1)
         ###########################################################
+        # Segment-level: fully-connected layer producing speaker embedding
+        x = self.fc(x)
 
         return x
 
@@ -261,7 +288,20 @@ def train_network(train_loader, main_model, optimizer, scheduler, num_epoch, ver
         
         ###########################################################
         # Here is your code
+        # Forward pass, loss computation, backpropagation
+        main_model.zero_grad()
 
+        label = torch.LongTensor(data_label).cuda()
+        nloss, prec1 = main_model(data, label)
+
+        nloss.backward()
+        optimizer.step()
+
+        # Accumulate statistics
+        loss += nloss.detach().cpu().item()
+        top1 += prec1.detach().cpu().item()
+        counter += 1
+        index += 1
         ###########################################################
         
         if verbose:
@@ -288,7 +328,15 @@ def test_network(test_loader, main_model):
         
         ###########################################################
         # Here is your code
-        
+        # Inference without gradient computation
+        with torch.no_grad():
+            label = torch.LongTensor(data_label).cuda()
+            nloss, prec1 = main_model(data, label)
+
+        # Accumulate statistics
+        loss += nloss.detach().cpu().item()
+        top1 += prec1.detach().cpu().item()
+        counter += 1
         ###########################################################
 
     return (loss/counter, top1/counter)
