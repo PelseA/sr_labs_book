@@ -13,11 +13,12 @@ def extract_features(model, test_loader):
     # Extract features for every waveform
 
     model.eval()
+    device = next(model.parameters()).device
     
     feats = {}
 
     for idx, data in enumerate(test_loader):
-        inp1 = data[0][0].cuda()
+        inp1 = data[0][0].to(device)
         
         with torch.no_grad():
             ref_feat = model(inp1).detach().cpu()
@@ -32,6 +33,8 @@ def compute_scores(feats, lines):
     Compute scores by pairwise_distance for protocol lines
     """
 
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
     all_scores = []
     all_labels = []
     all_trials = []
@@ -40,8 +43,8 @@ def compute_scores(feats, lines):
 
         data = line.split()
 
-        ref_feat = feats[data[1]].cuda()
-        com_feat = feats[data[2]].cuda()
+        ref_feat = feats[data[1]].to(device)
+        com_feat = feats[data[2]].to(device)
 
         ref_feat = F.normalize(ref_feat, p=2, dim=1)
         com_feat = F.normalize(com_feat, p=2, dim=1)

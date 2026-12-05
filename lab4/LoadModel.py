@@ -30,8 +30,11 @@ def load_model(model, lines, save_path, reload=False):
             raise ValueError('Download failed %s. If download fails repeatedly, use alternate URL on the VoxCeleb website.'%url)
 
         print('File %s is downloaded.'%outfile)
-        
-    checkpoint = torch.load(os.path.join(save_path, 'baseline_v2_ap.model'))
+
+    # для CUDA
+    #checkpoint = torch.load(os.path.join(save_path, 'baseline_v2_ap.model'))
+    # для Windows
+    checkpoint = torch.load(os.path.join(save_path, 'baseline_v2_ap.model'), map_location='cpu')
     
     model_weight = OrderedDict()
 

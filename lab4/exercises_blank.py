@@ -14,7 +14,11 @@ def tar_imp_hists(all_scores, all_labels):
 
     ###########################################################
     # Here is your code
+    all_scores = np.array(all_scores)
+    all_labels = np.array(all_labels)
     
+    tar_scores = all_scores[all_labels == 1]
+    imp_scores = all_scores[all_labels == 0]
     ###########################################################
     
     tar_scores = np.array(tar_scores)
@@ -35,7 +39,12 @@ def llr(all_scores, all_labels, tar_scores, imp_scores, gauss_pdf):
     
     ###########################################################
     # Here is your code
+    all_scores = np.array(all_scores)
+    all_labels = np.array(all_labels, dtype='bool')
     
+    sort_idx = np.argsort(all_scores)
+    all_scores_sort   = all_scores[sort_idx]
+    ground_truth_sort = all_labels[sort_idx]
     ###########################################################
     
     tar_gauss_pdf = np.zeros(len(all_scores))
@@ -44,7 +53,9 @@ def llr(all_scores, all_labels, tar_scores, imp_scores, gauss_pdf):
     
     ###########################################################
     # Here is your code
-    
+    tar_gauss_pdf = gauss_pdf(all_scores_sort, tar_scores_mean, tar_scores_std)
+    imp_gauss_pdf = gauss_pdf(all_scores_sort, imp_scores_mean, imp_scores_std)
+    LLR           = np.log((tar_gauss_pdf + 1e-10) / (imp_gauss_pdf + 1e-10))
     ###########################################################
     
     return ground_truth_sort, all_scores_sort, tar_gauss_pdf, imp_gauss_pdf, LLR
@@ -84,7 +95,20 @@ def neyman_pearson_test(ground_truth_sort, LLR, tar_scores, imp_scores, fnr):
     
     ###########################################################
     # Here is your code
+    len_thr = len(LLR)
+    fnr_thr = np.zeros(len_thr)
+    fpr_thr = np.zeros(len_thr)
     
+    for idx in range(len_thr):
+        solution = LLR > LLR[idx]
+        err = (solution != ground_truth_sort)
+        
+        fnr_thr[idx] = np.sum(err[ ground_truth_sort]) / len(tar_scores)
+        fpr_thr[idx] = np.sum(err[~ground_truth_sort]) / len(imp_scores)
+        
+    idx_np = np.argmin(np.abs(fnr_thr - fnr))
+    thr = LLR[idx_np]
+    fpr = fpr_thr[idx_np]
     ###########################################################
     
     return thr, fpr
@@ -99,7 +123,31 @@ def bayes_test(ground_truth_sort, LLR, tar_scores, imp_scores, P_Htar, C00, C10,
     
     ###########################################################
     # Here is your code
+    len_thr = len(LLR)
+    fnr_thr = np.zeros(len_thr)
+    fpr_thr = np.zeros(len_thr)
+    AC_thr  = np.zeros(len_thr)
     
+    for idx in range(len_thr):
+        solution = LLR > LLR[idx]
+        err = (solution != ground_truth_sort)
+        
+        fnr_thr[idx] = np.sum(err[ ground_truth_sort]) / len(tar_scores)
+        fpr_thr[idx] = np.sum(err[~ground_truth_sort]) / len(imp_scores)
+        
+        AC_thr[idx] = (C00 * (1 - fnr_thr[idx]) * P_Htar +
+                       C10 * fnr_thr[idx] * P_Htar +
+                       C01 * fpr_thr[idx] * (1 - P_Htar) +
+                       C11 * (1 - fpr_thr[idx]) * (1 - P_Htar))
+        
+    plot(LLR, AC_thr, color='blue')
+    xlabel('$LLR$'); ylabel('$\\overline{C}$'); title('Average cost'); grid(); show()
+    
+    AC_idx = np.argmin(AC_thr)
+    thr = LLR[AC_idx]
+    fnr = fnr_thr[AC_idx]
+    fpr = fpr_thr[AC_idx]
+    AC  = AC_thr[AC_idx]
     ###########################################################
     
     return thr, fnr, fpr, AC
@@ -115,7 +163,41 @@ def minmax_test(ground_truth_sort, LLR, tar_scores, imp_scores, P_Htar_thr, C00,
     
     ###########################################################
     # Here is your code
+    len_thr = len(LLR)
+    fnr_thr = np.zeros(len_thr)
+    fpr_thr = np.zeros(len_thr)
     
+    for idx in range(len_thr):
+        solution = LLR > LLR[idx]
+        err = (solution != ground_truth_sort)
+        
+        fnr_thr[idx] = np.sum(err[ ground_truth_sort]) / len(tar_scores)
+        fpr_thr[idx] = np.sum(err[~ground_truth_sort]) / len(imp_scores)
+        
+    AC_max = np.zeros(len(P_Htar_thr))
+    idx_min_list = np.zeros(len(P_Htar_thr), dtype=int)
+    
+    for i, p in enumerate(P_Htar_thr):
+        AC_curve = (C00 * (1 - fnr_thr) * p +
+                    C10 * fnr_thr * p +
+                    C01 * fpr_thr * (1 - p) +
+                    C11 * (1 - fpr_thr) * (1 - p))
+        
+        min_idx = np.argmin(AC_curve)
+        AC_max[i] = AC_curve[min_idx]
+        idx_min_list[i] = min_idx
+        
+    plot(P_Htar_thr, AC_max, color='blue')
+    xlabel('$P(H_0)$'); ylabel('$\\overline{C}_{max}$'); title('Minimax average cost'); grid(); show()
+    
+    minmax_idx = np.argmax(AC_max)
+    best_thr_idx = idx_min_list[minmax_idx]
+    
+    thr    = LLR[best_thr_idx]
+    fnr    = fnr_thr[best_thr_idx]
+    fpr    = fpr_thr[best_thr_idx]
+    AC     = AC_max[minmax_idx]
+    P_Htar = P_Htar_thr[minmax_idx]
     ###########################################################
     
     return thr, fnr, fpr, AC, P_Htar
