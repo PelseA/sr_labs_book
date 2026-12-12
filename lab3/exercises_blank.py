@@ -54,10 +54,15 @@ class train_dataset_loader(Dataset):
 
         if self.augment:
             ###########################################################
-            # Here is your code
             # Apply online augmentation: randomly add reverberation
             # and/or noise (music / babble / non-speech) to the utterance
-            audio = self.augment_wav(audio)            
+            aug_type = random.choice(['none', 'reverb'] + self.augment_wav.noisetypes)
+
+            if aug_type == 'reverb':
+                audio = self.augment_wav.reverberate(audio)
+            elif aug_type != 'none':
+                audio = self.augment_wav.additive_noise(aug_type, audio)
+            
             ###########################################################
             
         return torch.FloatTensor(audio), self.data_label[index]
@@ -221,8 +226,8 @@ class ResNet(nn.Module):
         x = self.layer3(x)
         x = self.layer4(x)
 
-        # Reshape from (B, C, T, F) to (B, C*F, T) for Conv1d-based attention
-        x = x.permute(0, 1, 3, 2).reshape(x.size(0), x.size(1) * x.size(3), x.size(2))
+        # Reshape from (B, C, H, W) to (B, C*H, W) for Conv1d-based attention
+        x = x.reshape(x.size(0), x.size(1) * x.size(2), x.size(3))
 
         # Statistical pooling (SP or ASP)
         if self.encoder_type == "SP":
@@ -237,9 +242,11 @@ class ResNet(nn.Module):
             mu = torch.sum(alpha * x, dim=2)
             sigma = torch.sqrt((torch.sum(alpha * x ** 2, dim=2) - mu ** 2).clamp(min=1e-5))
             x = torch.cat((mu, sigma), dim=1)
-        ###########################################################
+
         # Segment-level: fully-connected layer producing speaker embedding
         x = self.fc(x)
+
+        ###########################################################
 
         return x
 
@@ -302,6 +309,7 @@ def train_network(train_loader, main_model, optimizer, scheduler, num_epoch, ver
         top1 += prec1.detach().cpu().item()
         counter += 1
         index += 1
+
         ###########################################################
         
         if verbose:
@@ -337,6 +345,7 @@ def test_network(test_loader, main_model):
         loss += nloss.detach().cpu().item()
         top1 += prec1.detach().cpu().item()
         counter += 1
+        
         ###########################################################
 
     return (loss/counter, top1/counter)
