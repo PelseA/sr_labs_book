@@ -126,6 +126,46 @@ def s_norm(test_data, lines, adapt_data, N_s=200, eps=0.5):
     
     ###########################################################
     # Here is your code
+    # Словари для быстрого поиска индекса файла в матрицах E и T
+    enr_to_idx = {enr: idx for idx, enr in enumerate(enroll_list)}
+    tst_to_idx = {tst: idx for idx, tst in enumerate(test_list)}
+
+    # Вычисляем матрицы косинусного сходства эталонов и тестов с адаптационной когортой A
+    S_EA = cosine_similarity(E, A)
+    S_TA = cosine_similarity(T, A)
+
+    # Сортируем оценки по убыванию для каждого файла и берем топ-N_s самых сложных импосторов
+    top_EA = np.sort(S_EA, axis=1)[:, ::-1][:, :N_s]
+    top_TA = np.sort(S_TA, axis=1)[:, ::-1][:, :N_s]
+
+    # Считаем среднее и стандартное отклонение для каждого эталона и теста (с защитой eps)
+    mu_E    = np.mean(top_EA, axis=1)
+    sigma_E = np.maximum(np.std(top_EA, axis=1), eps)
+    mu_T    = np.mean(top_TA, axis=1)
+    sigma_T = np.maximum(np.std(top_TA, axis=1), eps)
+
+    # Проходим по всем парам протокола и вычисляем s-нормированную оценку
+    for line in tqdm.tqdm(lines, desc="Scoring with s-norm"):
+        parts = line.strip().split()
+        label = int(parts[0])
+        enr   = parts[1]
+        tst   = parts[2]
+
+        e_idx = enr_to_idx[enr]
+        t_idx = tst_to_idx[tst]
+
+        # Сырая косинусная оценка пары эталон-тест
+        S = np.dot(E[e_idx], T[t_idx]) / (np.linalg.norm(E[e_idx]) * np.linalg.norm(T[t_idx]) + 1e-10)
+
+        # Нормализация по формуле s-norm
+        S_hat = (S - mu_E[e_idx]) / (2 * sigma_E[e_idx]) + (S - mu_T[t_idx]) / (2 * sigma_T[t_idx])
+
+        scores_adapted.append(S_hat)
+        all_labels.append(label)
+        all_trials.append(f"{enr} {tst}")
+
+    scores_adapted = np.array(scores_adapted)
+    all_labels     = np.array(all_labels)
     
     ###########################################################
 
@@ -161,7 +201,7 @@ class LinearCalibrationModel(torch.nn.Module):
         
         ###########################################################
         # Here is your code
-            
+        calib_x = self.calib_params(x.to(self.calib_params.weight.dtype))
         ###########################################################
 
         return calib_x
@@ -190,7 +230,10 @@ class CalibrationLoss(nn.Module):
         
         ###########################################################
         # Here is your code
-
+        T_act = -self.alpha
+        loss_tar = self.ptar * torch.mean(negative_log_sigmoid(target_llrs - T_act))
+        loss_imp = (1 - self.ptar) * torch.mean(negative_log_sigmoid(-(nontarget_llrs - T_act)))
+        loss_value = loss_tar + loss_imp
         ###########################################################
 
         return loss_value
@@ -208,7 +251,17 @@ def train_calibration(train_loader, model, criterion, optimizer, scheduler, num_
             
             ###########################################################
             # Here is your code
-            
+            optimizer.zero_grad()
+
+            tar_sc = tar_sc.view(-1, 1)
+            imp_sc = imp_sc.view(-1, 1)
+
+            tar_llrs = model(tar_sc)
+            imp_llrs = model(imp_sc)
+
+            loss = criterion(tar_llrs, imp_llrs)
+            loss.backward()
+            optimizer.step()
             ###########################################################
                             
         lr_value = optimizer.param_groups[0]['lr']
