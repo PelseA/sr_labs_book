@@ -147,3 +147,5 @@ dmypy.json
 cython_debug/
 *.pt
 *.pth
+
+lab7/synth_audio_example/
